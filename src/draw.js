@@ -1,7 +1,7 @@
 // Canvas overlay: mirrored hand skeletons, an Action Blue glow while
 // playing, note labels, and the video→screen coordinate mapper.
 
-import { makeCoverMapper } from './geometry.js';
+import { makeCoverMapper } from './geometry';
 
 const CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4], // thumb

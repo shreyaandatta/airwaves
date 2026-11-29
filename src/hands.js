@@ -2,8 +2,8 @@
 // per-hand smoothing and finger-press detection the instrument runs on.
 
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
-import { OneEuroFilter } from './one-euro.js';
-import { jointAngle } from './geometry.js';
+import { OneEuroFilter } from './one-euro';
+import { jointAngle } from './geometry';
 
 // Pinned to the same version as the npm package to avoid version skew.
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
@@ -29,7 +29,7 @@ export async function createHandLandmarker() {
 // in ./one-euro.js so it can be unit-tested without pulling MediaPipe.
 
 const filterState = new Map(); // key (handedness label) -> per-axis filters
-const fingerState = new Map(); // key -> [bool ×4] (finger currently pressed)
+const fingerState = new Map(); // key -> { pressed: [bool ×4], bends: [deg ×4], lastTime }
 
 // Smooth all 21 landmarks, keyed by hand identity so the filters
 // survive frame-to-frame and reset when a hand reappears.
@@ -89,12 +89,26 @@ export const FINGER_TIPS = FINGERS.map((f) => f.tip);
 const BEND_ON_DEG = 150;
 const BEND_OFF_DEG = 162;
 
-export function fingerPresses(key, landmarks) {
-  const previous = fingerState.get(key) ?? [false, false, false, false];
-  const next = FINGERS.map((finger, i) => {
-    const bend = jointAngle(landmarks[finger.mcp], landmarks[finger.pip], landmarks[finger.tip]);
-    return previous[i] ? bend < BEND_OFF_DEG : bend < BEND_ON_DEG;
+// Returns per-finger { pressed, curlSpeed }: `pressed` is the hysteresis
+// press state; `curlSpeed` is how fast the finger is closing right now,
+// in deg/s. Because the bend angle is computed from the One-Euro-smoothed
+// landmarks, its derivative is stable enough to drive note velocity —
+// a fast snap plays loud, a slow curl plays soft.
+export function fingerPresses(key, landmarks, timestampMs) {
+  const previous = fingerState.get(key);
+  const dt = previous ? Math.max((timestampMs - previous.lastTime) / 1000, 1 / 120) : null;
+
+  const bends = FINGERS.map((finger) =>
+    jointAngle(landmarks[finger.mcp], landmarks[finger.pip], landmarks[finger.tip]),
+  );
+  const next = bends.map((bend, i) => {
+    const wasPressed = previous?.pressed[i] ?? false;
+    const pressed = wasPressed ? bend < BEND_OFF_DEG : bend < BEND_ON_DEG;
+    // Positive while closing (angle shrinking); clamp to 0 while opening.
+    const curlSpeed = dt ? Math.max(0, (previous.bends[i] - bend) / dt) : 0;
+    return { pressed, curlSpeed };
   });
-  fingerState.set(key, next);
+
+  fingerState.set(key, { pressed: next.map((f) => f.pressed), bends, lastTime: timestampMs });
   return next;
 }

@@ -269,6 +269,34 @@ button {
   display: none;
 }
 
+.env-warning {
+  font-size: var(--text-caption);
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--color-charcoal-text);
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: 8px;
+  padding: var(--spacing-8) var(--spacing-12);
+}
+
+/* Latency diagnostics overlay (?hud=1) */
+#latency-hud {
+  position: fixed;
+  left: var(--spacing-12);
+  bottom: var(--spacing-12);
+  z-index: 40;
+  margin: 0;
+  padding: var(--spacing-8) var(--spacing-12);
+  font-family: var(--font-control-tnt);
+  font-size: var(--text-caption);
+  line-height: 1.6;
+  color: var(--color-cloud-white);
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 8px;
+  pointer-events: none;
+  white-space: pre;
+}
+
 #start-panel .credit {
   font-size: var(--text-caption);
   color: rgba(255, 255, 255, 0.7);

@@ -54,3 +54,12 @@ export function getAmplitude() {
 export function getRecordStream() {
   return recordDestination ? recordDestination.stream : null;
 }
+
+// Estimated context→speakers delay, for the ?hud=1 latency overlay.
+// baseLatency is the audio graph's quantum; outputLatency (where the
+// browser reports it) is the OS/hardware output path.
+export function getOutputLatencyMs() {
+  if (!poly) return 0;
+  const ctx = Tone.getContext().rawContext;
+  return Math.round(((ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0)) * 1000);
+}

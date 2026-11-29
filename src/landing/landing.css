@@ -1,0 +1,482 @@
+/* Airwaves landing — same "Air" visual system as the instrument: sky
+   canvas, frosted glass, ghost UI, single Action Blue accent. Depth from
+   backdrop blur and surface color, not shadows. Scroll-driven, so animate
+   transform and opacity only. */
+
+:root {
+  --color-sky-canvas: #426188;
+  --color-sky-deep: #2c4667;
+  --color-action-blue: #2b7fff;
+  --color-cloud-white: #ffffff;
+
+  --font-control: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: 'Oswald', ui-sans-serif, system-ui, sans-serif;
+  --font-cursive: 'Dancing Script', cursive;
+  --font-mono: 'Space Mono', ui-monospace, monospace;
+
+  --radius-buttons: 8px;
+  --radius-cards: 14px;
+
+  --glass-tint: rgba(255, 255, 255, 0.14);
+  --glass-border: rgba(255, 255, 255, 0.28);
+  --glass-blur: blur(12px);
+
+  --text-dim: rgba(255, 255, 255, 0.78);
+  --text-faint: rgba(255, 255, 255, 0.55);
+}
+
+* {
+  margin: 0;
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: auto; /* Lenis owns scrolling; native smooth would stack */
+}
+
+body.landing {
+  background: linear-gradient(180deg, var(--color-sky-deep) 0%, var(--color-sky-canvas) 38%, var(--color-sky-canvas) 100%);
+  color: var(--color-cloud-white);
+  font-family: var(--font-control);
+  font-weight: 500;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: inherit;
+}
+
+/* ── Nav ─────────────────────────────────────────────────────────────── */
+
+.nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  background: rgba(44, 70, 103, 0.45);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.wordmark {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.14em;
+}
+
+.btn-primary {
+  display: inline-block;
+  background: var(--color-action-blue);
+  color: var(--color-cloud-white);
+  font-family: var(--font-control);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: var(--radius-buttons);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.btn-primary:hover {
+  transform: translateY(-1px);
+  opacity: 0.92;
+}
+
+.btn-lg {
+  font-size: 17px;
+  padding: 16px 36px;
+}
+
+/* ── Vertical scroll hero: tall section, sticky viewport, canvas + copy ── */
+
+.scroll-hero {
+  position: relative;
+  height: 500vh; /* scrub distance ≈ 4 screens */
+}
+
+.hero-sticky {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+}
+
+.hero-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.chapters {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.chapter {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  text-align: center;
+  padding: 0 24px;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.tagline {
+  font-family: var(--font-cursive);
+  font-size: clamp(24px, 3.4vw, 34px);
+  color: var(--text-dim);
+}
+
+.display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(64px, 15vw, 200px);
+  line-height: 0.95;
+  letter-spacing: 0.02em;
+}
+
+.display-sm {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(38px, 7vw, 88px);
+  line-height: 1.02;
+  letter-spacing: 0.03em;
+}
+
+/* Legibility over the 3D scene: a soft atmospheric halo, not a UI shadow. */
+.chapter .display,
+.chapter .display-sm,
+.chapter .lede {
+  text-shadow: 0 2px 28px rgba(20, 35, 60, 0.5);
+}
+
+.lede {
+  max-width: 520px;
+  font-size: clamp(16px, 1.6vw, 19px);
+  color: var(--text-dim);
+}
+
+.scroll-hint {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.scroll-hint-line {
+  width: 1px;
+  height: 44px;
+  background: var(--text-faint);
+  transform-origin: top;
+  animation: hint 1.8s ease-in-out infinite;
+}
+
+@keyframes hint {
+  0% { transform: scaleY(0); }
+  45% { transform: scaleY(1); }
+  100% { transform: scaleY(0); transform-origin: bottom; }
+}
+
+/* ── Horizontal scroll: pinned section, panels translate on scroll ─────── */
+
+.h-scroll {
+  position: relative;
+  height: 720vh; /* vertical scroll distance mapped to the horizontal sweep */
+  background: linear-gradient(180deg, var(--color-sky-canvas) 0%, var(--color-sky-deep) 100%);
+}
+
+.h-sticky {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+/* Faint rotating note behind the panels — depth, not decoration. */
+.h-model {
+  position: absolute;
+  inset: 0;
+  opacity: 0.45;
+  z-index: 0;
+}
+
+.h-head {
+  position: absolute;
+  top: clamp(84px, 12vh, 140px);
+  left: 8vw;
+  z-index: 2;
+  max-width: 360px;
+  pointer-events: none;
+}
+
+/* Scrim so panels fade behind the pinned heading instead of colliding. */
+.h-head::before {
+  content: '';
+  position: absolute;
+  top: -80px;
+  bottom: -80px;
+  left: calc(-8vw - 40px);
+  width: clamp(480px, 48vw, 700px);
+  background: linear-gradient(90deg, var(--color-sky-canvas) 55%, rgba(66, 97, 136, 0));
+  z-index: -1;
+}
+
+.kicker {
+  font-family: var(--font-cursive);
+  font-size: 26px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+
+.h-title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(32px, 5vw, 64px);
+  line-height: 1;
+  letter-spacing: 0.03em;
+}
+
+.h-sub {
+  margin-top: 16px;
+  font-size: 15px;
+  color: var(--text-dim);
+  max-width: 320px;
+}
+
+.h-track {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  /* Left lead-in clears the pinned title column; panels flow in from there. */
+  padding: 0 8vw 0 clamp(500px, 48vw, 720px);
+  width: max-content;
+  will-change: transform; /* actively animated — only element that carries it */
+  z-index: 1;
+}
+
+.h-panel {
+  flex: 0 0 auto;
+  width: min(74vw, 460px);
+  min-height: 340px;
+  display: flex;
+  flex-direction: column;
+  background: var(--glass-tint);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-cards);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  padding: 32px 30px;
+  transition: transform 0.4s ease, border-color 0.4s ease, background 0.4s ease;
+}
+
+.h-panel.is-active {
+  transform: translateY(-10px);
+  border-color: rgba(43, 127, 255, 0.6);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.h-num {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--color-action-blue);
+  margin-bottom: 20px;
+}
+
+.h-panel h3 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(22px, 2.4vw, 30px);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  margin-bottom: 14px;
+}
+
+.h-panel p {
+  font-size: 15px;
+  color: var(--text-dim);
+  flex: 1;
+}
+
+.h-panel code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.h-tag {
+  margin-top: 22px;
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+
+.h-progress {
+  position: absolute;
+  left: 8vw;
+  right: 8vw;
+  bottom: 40px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  z-index: 2;
+}
+
+.h-progress span {
+  display: block;
+  height: 100%;
+  background: var(--color-action-blue);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* ── Content sections ────────────────────────────────────────────────── */
+
+.section {
+  position: relative;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 140px 24px;
+}
+
+.cta {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  padding-bottom: 180px;
+}
+
+.privacy-note {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--text-faint);
+}
+
+.footer {
+  text-align: center;
+  padding: 32px 24px 44px;
+  font-size: 13px;
+  color: var(--text-faint);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* ── Reveal on scroll (transform/opacity only) ───────────────────────── */
+
+[data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+  transition: opacity 0.7s ease, transform 0.7s ease;
+}
+
+[data-reveal].is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* ── Reduced motion: linearize both scroll heroes into static stacks ──── */
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-hero,
+  .h-scroll {
+    height: auto;
+  }
+
+  .hero-sticky,
+  .h-sticky {
+    position: relative;
+    height: auto;
+    overflow: visible;
+    display: block;
+  }
+
+  .hero-canvas {
+    position: relative;
+    height: 72svh;
+  }
+
+  .chapters {
+    position: relative;
+    inset: auto;
+  }
+
+  .chapter {
+    position: relative;
+    inset: auto;
+    visibility: visible;
+    opacity: 1;
+    padding: 72px 24px;
+  }
+
+  .scroll-hint {
+    display: none;
+  }
+
+  .h-sticky {
+    padding: 72px 24px;
+  }
+
+  .h-model,
+  .h-progress,
+  .h-head::before {
+    display: none;
+  }
+
+  .h-head {
+    position: relative;
+    top: auto;
+    left: auto;
+    max-width: none;
+    margin-bottom: 32px;
+  }
+
+  .h-track {
+    flex-direction: column;
+    width: auto;
+    padding: 0;
+    gap: 16px;
+    transform: none !important;
+    will-change: auto;
+  }
+
+  .h-panel {
+    width: auto;
+    min-height: 0;
+  }
+
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}

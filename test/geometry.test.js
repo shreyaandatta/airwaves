@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { makeCoverMapper, slideWindowBase, jointAngle } from '../src/geometry.js';
+import { makeCoverMapper, slideWindowBase, jointAngle } from '../src/geometry';
 
 describe('makeCoverMapper', () => {
   it('maps the frame center to the display center', () => {
