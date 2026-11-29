@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SCALES, buildScale, indexForPosition, rootToMidi } from '../src/scales.js';
+import { SCALES, buildScale, indexForPosition, rootToMidi } from '../src/scales';
 
 describe('rootToMidi', () => {
   it('places C4 at MIDI 60 and A4 at 69', () => {

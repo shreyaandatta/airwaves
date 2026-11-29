@@ -18,6 +18,7 @@ import {
   releaseAll,
   getAmplitude,
   getRecordStream,
+  getOutputLatencyMs,
 } from './audio.js';
 import {
   SCALES,
@@ -29,12 +30,21 @@ import {
   MAX_OCTAVE,
   rootToMidi,
   buildScale,
-} from './scales.js';
+} from './scales';
 import { makeMapper, resizeCanvas, clearCanvas, drawHand, drawLabel } from './draw.js';
-import { slideWindowBase as computeSlideBase } from './geometry.js';
+import { slideWindowBase as computeSlideBase, clamp } from './geometry';
 import { TrailField } from './trails.js';
 import { Tutorial } from './tutorial.js';
-import { SONGS, SongSession } from './songs.js';
+import { SONGS, SongSession } from './songs';
+import { RollingStats, FpsCounter, formatMs } from './latency';
+import {
+  midiSupported,
+  enableMidi,
+  selectOutput,
+  midiNoteOn,
+  midiNoteOff,
+  midiAllNotesOff,
+} from './midi.js';
 import { renderStrip, updateStrip, flashLane } from './strip.js';
 import { isRecording, startRecording, stopRecording, captureFrame } from './recorder.js';
 import './style.css';
@@ -68,6 +78,10 @@ const lanesEl = document.getElementById('lanes');
 const pausedOverlay = document.getElementById('paused-overlay');
 const resumeButton = document.getElementById('resume-btn');
 const resumeError = document.getElementById('resume-error');
+const envWarning = document.getElementById('env-warning');
+const latencyHud = document.getElementById('latency-hud');
+const midiField = document.getElementById('midi-field');
+const midiSelect = document.getElementById('midi-select');
 
 // Piano layout, in on-screen (mirrored) order per hand: the leftmost
 // finger on screen plays the lowest note of that hand's window.
@@ -80,6 +94,9 @@ const FINGER_LANES = 8; // fixed mode reach across both hands
 // palm to the very edge — where the outer fingers would leave the frame
 // and stop being tracked. The margin is the room the hand needs.
 const SLIDE_EDGE_MARGIN = 0.2;
+// Note velocity: a finger snapping shut at this rate (deg/s) strikes at
+// full strength; slower curls play proportionally softer.
+const CURL_SPEED_FULL = 700;
 
 let handLandmarker = null;
 let cameraStream = null;
@@ -99,6 +116,64 @@ const handBase = new Map(); // label -> window start (slide mode)
 
 const trails = new TrailField();
 const tutorial = new Tutorial(document.getElementById('tutorial'));
+
+// --- Environment check (Tier 1: fail loudly, not silently) ---
+
+function checkEnvironment() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    envWarning.textContent =
+      "This browser can't access a camera (no getUserMedia), which Airwaves needs. " +
+      'Open it in the latest desktop Chrome or Edge.';
+    envWarning.classList.remove('hidden');
+    startButton.disabled = startTutorialButton.disabled = true;
+    return;
+  }
+  if (window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760) {
+    envWarning.textContent =
+      'Airwaves is tuned for desktop Chrome — on phones and tablets hand tracking ' +
+      'may be slow or unreliable. You can still try it.';
+    envWarning.classList.remove('hidden');
+  }
+}
+checkEnvironment();
+
+// --- Latency HUD (?hud=1) ---
+// Measures what "feels instant" actually is: per-frame processing cost,
+// and camera-capture → note-trigger time for every attack (median/p95),
+// plus the audio output path the browser reports. Numbers, not vibes.
+
+const latencyHudEnabled = new URLSearchParams(window.location.search).get('hud') === '1';
+const frameStats = new RollingStats(240); // per-frame processing, ms
+const gestureStats = new RollingStats(120); // camera capture → note trigger, ms
+const fpsCounter = new FpsCounter();
+let frameCaptureTime = null; // capture timestamp of the frame being processed
+let latestCapture = null; // { captureTime } from requestVideoFrameCallback
+let captureTracking = false;
+let lastHudRender = 0;
+
+// Chrome exposes the camera's capture timestamp per displayed frame;
+// with it the HUD reports true glass-to-sound latency instead of just
+// our processing time. Falls back to processing-start elsewhere.
+function trackCaptureTimes() {
+  if (captureTracking || !('requestVideoFrameCallback' in HTMLVideoElement.prototype)) return;
+  captureTracking = true;
+  const onFrame = (_now, metadata) => {
+    const captureTime = metadata.captureTime ?? metadata.receiveTime ?? null;
+    if (captureTime != null) latestCapture = { captureTime };
+    video.requestVideoFrameCallback(onFrame);
+  };
+  video.requestVideoFrameCallback(onFrame);
+}
+
+function renderLatencyHud(now) {
+  if (now - lastHudRender < 250) return;
+  lastHudRender = now;
+  latencyHud.textContent =
+    `fps ${fpsCounter.fps.toFixed(0)}\n` +
+    `frame ${formatMs(frameStats.median)} · p95 ${formatMs(frameStats.p95)}\n` +
+    `gesture→note ${formatMs(gestureStats.median)} · p95 ${formatMs(gestureStats.p95)} (n=${gestureStats.count})\n` +
+    `audio out +${getOutputLatencyMs()}ms`;
+}
 
 // --- Dock setup ---
 
@@ -139,11 +214,17 @@ octUp.addEventListener('click', () => {
   rebuildScale();
 });
 
+// Stop every sounding note — synth and MIDI — and forget the holds.
+function stopAllNotes() {
+  releaseAll();
+  midiAllNotesOff();
+  heldFingers.clear();
+}
+
 function setPlayMode(mode) {
   if (mode === playMode) return;
   playMode = mode;
-  releaseAll();
-  heldFingers.clear();
+  stopAllNotes();
   handBase.clear();
   modeSelect.value = mode;
   if (songSession) updateSongProgress(); // finger hint applies to fixed mode only
@@ -151,6 +232,46 @@ function setPlayMode(mode) {
 
 modeSelect.addEventListener('change', () => setPlayMode(modeSelect.value));
 tutorialButton.addEventListener('click', () => tutorial.start());
+
+// --- Web MIDI output ---
+// "Enable MIDI…" prompts for access (a user gesture is required anyway),
+// then the select lists real output ports. Every finger press mirrors to
+// the chosen port, so Airwaves can drive a DAW or hardware synth.
+
+if (!midiSupported()) {
+  midiField.classList.add('hidden');
+} else {
+  midiSelect.addEventListener('change', async () => {
+    if (midiSelect.value === '__enable') {
+      try {
+        const outputs = await enableMidi(populateMidiOutputs);
+        populateMidiOutputs(outputs);
+        if (outputs.length) {
+          midiSelect.value = outputs[0].id;
+          selectOutput(outputs[0].id);
+        }
+      } catch {
+        midiSelect.value = ''; // access denied — back to Off
+      }
+      return;
+    }
+    selectOutput(midiSelect.value);
+  });
+}
+
+function populateMidiOutputs(outputs) {
+  const selected = midiSelect.value;
+  midiSelect.replaceChildren(new Option('Off', ''));
+  for (const port of outputs) {
+    midiSelect.appendChild(new Option(port.name, port.id));
+  }
+  if (outputs.length === 0) {
+    midiSelect.appendChild(new Option('No MIDI devices found', '__none'));
+    midiSelect.querySelector('option[value="__none"]').disabled = true;
+  }
+  midiSelect.value = outputs.some((port) => port.id === selected) ? selected : '';
+  if (midiSelect.value === '') selectOutput('');
+}
 
 // --- Guided song mode ---
 
@@ -164,8 +285,7 @@ songSelect.addEventListener('change', () => {
 songExit.addEventListener('click', exitSong);
 
 function startSong(name) {
-  releaseAll(); // the scale is about to change under any held notes
-  heldFingers.clear();
+  stopAllNotes(); // the scale is about to change under any held notes
   handBase.clear();
   songSession = new SongSession(name);
   scale = songSession.scale; // song carries its own scale and range
@@ -180,8 +300,7 @@ function startSong(name) {
 
 function exitSong() {
   if (!songSession) return;
-  releaseAll();
-  heldFingers.clear();
+  stopAllNotes();
   handBase.clear();
   songSession = null;
   songBar.classList.add('hidden');
@@ -254,6 +373,10 @@ async function startSession(withTutorial) {
   hud.classList.remove('hidden');
   dock.classList.remove('hidden');
   strip.classList.remove('hidden');
+  if (latencyHudEnabled) {
+    latencyHud.classList.remove('hidden');
+    trackCaptureTimes();
+  }
   startLoop();
   if (withTutorial) tutorial.start();
 }
@@ -270,9 +393,8 @@ function pauseSession() {
   if (rafId !== null) cancelAnimationFrame(rafId);
   rafId = null;
   if (isRecording()) stopRecordingUi();
-  releaseAll();
+  stopAllNotes();
   forgetAllHands();
-  heldFingers.clear();
   handBase.clear();
   trails.clear();
 
@@ -343,6 +465,13 @@ function tick(now) {
 
   if (video.videoWidth && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
+    const frameStart = performance.now();
+    // Prefer the camera's own capture timestamp (when fresh) so the
+    // gesture→note number includes the camera pipeline, not just us.
+    frameCaptureTime =
+      latestCapture && frameStart - latestCapture.captureTime < 150
+        ? latestCapture.captureTime
+        : frameStart;
     const results = handLandmarker.detectForVideo(video, now);
     const map = makeMapper(video, canvas);
     clearCanvas(canvas);
@@ -396,6 +525,12 @@ function tick(now) {
 
     captureFrame(video, canvas);
     updateReadout();
+
+    if (latencyHudEnabled) {
+      frameStats.push(performance.now() - frameStart);
+      fpsCounter.tick(frameStart);
+      renderLatencyHud(frameStart);
+    }
   }
 
   rafId = requestAnimationFrame(tick);
@@ -416,9 +551,8 @@ function playHand(label, landmarks, map, now, playingIndices, coveredRanges, amp
 
   const palm = map(landmarks[PALM_CENTER]);
   const height = 1 - Math.min(1, Math.max(0, palm.y / map.height));
-  const velocity = 0.2 + 0.8 * height;
 
-  const presses = fingerPresses(label, landmarks);
+  const presses = fingerPresses(label, landmarks, now);
   const pressedTips = [];
   let attackedIndex = null;
 
@@ -428,17 +562,27 @@ function playHand(label, landmarks, map, now, playingIndices, coveredRanges, amp
     const note = scale[noteIndex];
     const held = heldFingers.get(key);
 
-    if (presses[f] && note && !held) {
+    if (presses[f].pressed && note && !held) {
+      // Velocity is mostly how fast the finger snapped shut (the
+      // derivative of the One-Euro-filtered bend angle); hand height
+      // still adds lift so raising the hand plays brighter.
+      const strike = clamp(presses[f].curlSpeed / CURL_SPEED_FULL, 0, 1);
+      const velocity = clamp(0.15 + 0.55 * strike + 0.3 * height, 0.15, 1);
       fingerNoteOn(note.freq, velocity);
-      heldFingers.set(key, { freq: note.freq, name: note.name, index: noteIndex });
+      midiNoteOn(note.midi, velocity);
+      if (latencyHudEnabled && frameCaptureTime !== null) {
+        gestureStats.push(performance.now() - frameCaptureTime);
+      }
+      heldFingers.set(key, { freq: note.freq, midi: note.midi, name: note.name, index: noteIndex });
       attackedIndex = noteIndex;
-    } else if (!presses[f] && held) {
+    } else if (!presses[f].pressed && held) {
       fingerNoteOff(held.freq);
+      midiNoteOff(held.midi);
       heldFingers.delete(key);
     }
 
     const sounding = heldFingers.get(key);
-    if (presses[f] && sounding) {
+    if (presses[f].pressed && sounding) {
       playingIndices.push(sounding.index);
       pressedTips.push(FINGER_TIPS[f]);
       const tip = map(landmarks[FINGER_TIPS[f]]);
@@ -479,6 +623,7 @@ function releaseFingersFor(label) {
   for (const [key, held] of heldFingers) {
     if (key.startsWith(`${label}:`)) {
       fingerNoteOff(held.freq);
+      midiNoteOff(held.midi);
       heldFingers.delete(key);
     }
   }
@@ -508,8 +653,5 @@ document.addEventListener('keydown', (event) => {
 
 // Don't leave notes ringing when the tab goes to the background.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    releaseAll();
-    heldFingers.clear();
-  }
+  if (document.hidden) stopAllNotes();
 });

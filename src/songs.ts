@@ -3,10 +3,17 @@
 // carries its own scale/root and lanes stay wide enough to aim at.
 // All melodies are beginner-range, public-domain tunes.
 
-import { SCALES, buildScale } from './scales.js';
+import { SCALES, buildScale, type Note } from './scales';
+
+export interface Song {
+  scaleName: string;
+  rootMidi: number;
+  octaves: number;
+  notes: number[];
+}
 
 // Degree indices into the major scale (0 = do, 4 = sol…).
-export const SONGS = {
+export const SONGS: Record<string, Song> = {
   'Happy Birthday': {
     scaleName: 'Major',
     rootMidi: 60, // C4
@@ -79,8 +86,21 @@ export const SONGS = {
   },
 };
 
+export interface AttackResult {
+  advanced: boolean;
+  done: boolean;
+}
+
 export class SongSession {
-  constructor(name) {
+  name: string;
+  notes: number[];
+  scale: Note[];
+  perOctave: number;
+  fingerBase: number;
+  position: number;
+  done: boolean;
+
+  constructor(name: string) {
     const song = SONGS[name];
     this.name = name;
     this.notes = song.notes;
@@ -93,17 +113,17 @@ export class SongSession {
     this.done = false;
   }
 
-  get target() {
+  get target(): number {
     return this.notes[this.position];
   }
 
-  get targetNote() {
+  get targetNote(): Note {
     return this.scale[this.target];
   }
 
   // A hit is a key press of the target note; anything else is ignored.
   // Repeated notes register naturally — each press is its own attack.
-  registerAttack(noteIndex) {
+  registerAttack(noteIndex: number): AttackResult {
     if (this.done || noteIndex !== this.target) return { advanced: false, done: this.done };
     this.position += 1;
     if (this.position >= this.notes.length) this.done = true;

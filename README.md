@@ -4,10 +4,6 @@
 
 Your webcam tracks your hands 21 landmarks at a time; your 8 non-thumb fingers become piano keys in the air. Lightly curl a finger to sound its note, curl several for a chord, and in slide mode move your hands along an on-screen strip to reach the whole scale — like repositioning your hands on a piano. No controller, no MIDI keyboard — just fingers.
 
-> 🎬 *Demo GIF goes here*
->
-> `![Airwaves demo](docs/demo.gif)`
-
 **🔗 Live demo: [airwavesbysd.vercel.app](https://airwavesbysd.vercel.app/)** — open in desktop Chrome, allow the camera, and lightly curl a finger to play.
 
 ## Why it's interesting (the hard parts)
@@ -26,8 +22,12 @@ Your webcam tracks your hands 21 landmarks at a time; your 8 non-thumb fingers b
 - **Six guided songs** — Happy Birthday, Twinkle Twinkle, Mary Had a Little Lamb, Ode to Joy, Row Row Row Your Boat, Jingle Bells. The strip shows the next note; playing it advances the song, and hits flash.
 - **Scale, root & octave** — major/minor pentatonic, major, whole tone; any root; C2–C5.
 - **Clip recording** — records webcam + skeleton overlay + synth audio into a downloadable `.webm`, watermark included.
+- **Web MIDI output** — pick a MIDI device in the dock and Airwaves becomes a controller: every finger press mirrors to the port (with velocity), so it can drive a DAW or hardware synth alongside — or instead of — the built-in voices.
+- **Velocity from curl speed** — how *fast* a finger snaps shut (the derivative of the One-Euro-filtered bend angle) sets the note's strike strength; hand height adds lift on top. Slow curl = soft, quick snap = loud.
+- **Latency HUD** (`?hud=1`) — a diagnostics overlay measuring FPS, per-frame processing cost, and camera-capture→note-trigger latency as median/p95 (via `requestVideoFrameCallback` capture timestamps where available), plus the browser-reported audio output delay.
 - **Neon trails** — a fading glow ribbon follows every playing fingertip (respects `prefers-reduced-motion`).
 - **Pause that means it** — pausing stops the camera entirely; the light goes off.
+- **Honest failure states** — no `getUserMedia` blocks with an explanation; phones/tablets get a "tuned for desktop" heads-up instead of a silent bad experience.
 
 ## Architecture
 
@@ -57,17 +57,20 @@ The gnarly bits above — the mapper, the slide window, the bend angle, the One 
 
 ## Stack
 
-- **Vite** (vanilla JS, ES modules) — no framework, kept deliberately light
+- **Vite** (ES modules) — no framework, kept deliberately light
+- **TypeScript for the pure core** — the math/logic modules (`geometry`, `one-euro`, `scales`, `songs`, `latency`) are strict TypeScript, typechecked in CI; the DOM/glue layer stays lean JS
 - **@mediapipe/tasks-vision** `0.10.14` — hand landmark detection (WASM, GPU delegate)
 - **Tone.js** — synthesis, envelopes, reverb on top of Web Audio
+- **Web MIDI API** — optional controller output, feature-detected
 
 ## Run it
 
 ```bash
 npm install
-npm run dev    # start the dev server
-npm test       # run the unit test suite (Vitest)
-npm run build  # emit a static dist/
+npm run dev        # start the dev server
+npm test           # run the unit test suite (Vitest)
+npm run typecheck  # strict TypeScript check of the pure modules
+npm run build      # emit a static dist/
 ```
 
 Open the printed localhost URL in **Chrome** (desktop recommended), click **Start playing**, allow camera access, then lightly curl your fingers to play.
@@ -80,7 +83,8 @@ Open the printed localhost URL in **Chrome** (desktop recommended), click **Star
 |---------|--------|
 | Lightly curl a finger | Sounds that finger's note (straighten to stop) |
 | Curl several fingers | Chord |
-| Raise / lower hand | Note velocity |
+| Snap a finger shut quickly | Louder note (curl speed = velocity) |
+| Raise / lower hand | Adds lift to the velocity |
 | Move hand left ↔ right (slide mode) | Repositions that hand's 4-key window along the scale |
 
 Scale, root note, octave, mode, and songs live in the dock; `Space` toggles pause.
@@ -90,17 +94,20 @@ Scale, root note, octave, mode, and songs live in the dock; `Space` toggles paus
 ```
 src/
   main.js       # conductor: session lifecycle + per-frame loop
-  hands.js      # HandLandmarker, per-hand smoothing, bend-angle finger presses
-  one-euro.js   # adaptive One Euro smoothing filter (pure, tested)
-  geometry.js   # pure math: cover-crop mapper, slide window, joint angle (tested)
+  hands.js      # HandLandmarker, per-hand smoothing, bend-angle presses + curl speed
+  one-euro.ts   # adaptive One Euro smoothing filter (pure, tested)
+  geometry.ts   # pure math: cover-crop mapper, slide window, joint angle (tested)
+  latency.ts    # rolling median/p95 stats for the ?hud=1 overlay (pure, tested)
   audio.js      # Tone.js polyphonic voice bank + reverb + meter
-  scales.js     # scale definitions + note/frequency helpers (tested)
+  midi.js       # Web MIDI controller output (lazy permission, hot-plug aware)
+  scales.ts     # scale definitions + note/frequency helpers (tested)
   draw.js       # canvas overlay: mirrored skeleton, glow, labels
   trails.js     # neon glow trails following playing fingertips
   strip.js      # always-on scale strip (playing / target / window lanes)
   tutorial.js   # interactive, gesture-checked tutorial steps
-  songs.js      # six guided songs + hit-registration logic (tested)
+  songs.ts      # six guided songs + hit-registration logic (tested)
   recorder.js   # canvas+audio compositing to a watermarked .webm
+  landing/      # scroll-driven landing page: Lenis + two Three.js scenes
   style.css     # "Air" visual system — sky canvas + frosted glass
 test/           # Vitest unit tests for the pure modules above
 ```

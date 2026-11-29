@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { OneEuroFilter } from '../src/one-euro.js';
+import { OneEuroFilter } from '../src/one-euro';
 
 const DT = 1 / 60; // one 60fps frame
 

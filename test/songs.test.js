@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { SONGS, SongSession } from '../src/songs.js';
+import { SONGS, SongSession } from '../src/songs';
 
 const FINGER_LANES = 8; // fixed mode reaches 8 scale degrees at once
 

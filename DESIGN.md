@@ -47,20 +47,27 @@ guided songs, slide mode, clip recording, and unit tests over the pure math modu
 - [ ] Record the demo GIF (10–15 s: curl fingers → notes + trails) and a 30–60 s
       LinkedIn video with sound.
 - [ ] GitHub Actions: run `npm test` + `npm run build` on push; badge in README.
-- [ ] Unsupported-environment banner (no webcam / no `getUserMedia` / mobile) instead of
-      a silent failure.
+- [x] Unsupported-environment banner (no webcam / no `getUserMedia` / mobile) instead of
+      a silent failure. *(Done — hard block without `getUserMedia`, soft warning on
+      coarse-pointer/small screens, on the start panel.)*
 
 ### Tier 2 — Depth (1–2 weeks; makes interviews easier)
-- [ ] **Latency HUD** (`?hud=1`): measure camera-frame→audio-trigger time, show
-      median/p95; publish the numbers in the README.
-- [ ] **Web MIDI output** — let Airwaves drive a real DAW/synth as a controller. Turns
+- [x] **Latency HUD** (`?hud=1`): measure camera-frame→audio-trigger time, show
+      median/p95; publish the numbers in the README. *(Built — `latency.ts` rolling
+      median/p95 + `requestVideoFrameCallback` capture timestamps; still to do: run it
+      on your machine and publish the measured numbers in the README.)*
+- [x] **Web MIDI output** — let Airwaves drive a real DAW/synth as a controller. Turns
       a toy into an instrument, and "implemented a Web MIDI controller" is a strong line.
-- [ ] **Velocity from curl speed** (not just hand height) — more expressive, and a nice
-      derivative-of-filtered-signal story.
-- [ ] Migrate the pure modules (`geometry`, `one-euro`, `scales`, `songs`) to
-      **TypeScript**; keep the DOM code JS if you like. Cheap, high signal.
+      *(Done — `src/midi.js`, dock selector with lazy permission, velocity mirrored,
+      all-notes-off on every release path, hot-plug aware.)*
+- [x] **Velocity from curl speed** (not just hand height) — more expressive, and a nice
+      derivative-of-filtered-signal story. *(Done — deg/s of the smoothed PIP bend angle
+      at attack; height still adds lift.)*
+- [x] Migrate the pure modules (`geometry`, `one-euro`, `scales`, `songs`) to
+      **TypeScript**; keep the DOM code JS if you like. Cheap, high signal. *(Done —
+      strict tsconfig, `npm run typecheck` in CI.)*
 - [ ] Extract `one-euro.js` into a tiny **published npm package** with docs + tests —
-      "npm author" is a real differentiator.
+      "npm author" is a real differentiator. *(Needs your npm account to publish.)*
 
 ### Tier 3 — Flagship (stretch; only after Tiers 1–2)
 - [ ] **Loop station**: record a phrase, overdub layers, per-loop mute — gesture-only

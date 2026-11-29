@@ -8,18 +8,16 @@ export const MIN_CUTOFF = 1.5; // Hz — lower = smoother at rest
 export const BETA = 0.25; // speed coefficient — higher = snappier in motion
 export const DERIVATIVE_CUTOFF = 1.0;
 
-function smoothingAlpha(cutoff, dt) {
+function smoothingAlpha(cutoff: number, dt: number): number {
   const tau = 1 / (2 * Math.PI * cutoff);
   return 1 / (1 + tau / dt);
 }
 
 export class OneEuroFilter {
-  constructor() {
-    this.value = null;
-    this.derivative = 0;
-  }
+  value: number | null = null;
+  derivative = 0;
 
-  filter(next, dt) {
+  filter(next: number, dt: number): number {
     if (this.value === null) {
       this.value = next;
       return next;
